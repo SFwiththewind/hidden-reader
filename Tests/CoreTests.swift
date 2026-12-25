@@ -350,3 +350,95 @@ func testSettings() {
     s.resetHotkeys()
     expectEqual(s.keyCombo(for: .nextPage), HotkeyAction.nextPage.defaultCombo)
 }
+
+private func stripWS(_ s: String) -> String {
+    s.filter { ch in
+        ch != " " && ch != "\n" && ch != "\r" && ch != "\t" && ch != "\u{3000}"
+    }
+}
+
+func testMenuTextPager() {
+    suite("MenuTextPager 菜单栏按宽切分与逐字翻页")
+
+    // 模拟 11pt 字体：汉字 11pt，ASCII 5.5pt，空格 5.5pt
+    let widthOf: (String) -> CGFloat = { s in
+        var w: CGFloat = 0
+        for ch in s {
+            w += (ch.unicodeScalars.first.map { $0.value >= 0x2E80 } ?? false) ? 11.0 : 5.5
+        }
+        return w
+    }
+
+    var source = ""
+    for i in 0..<400 {
+        source += "第\(i)行：春风又绿江南岸，test OK，明月何时照我还？\n\n　　他说“好！”，然后走了。\n"
+    }
+    let text = source as NSString
+
+    // 1) 不同宽度下：切出的每一段宽度都不超过预算，且一路 advance 到末尾后拼接 == 原文去空白
+    for budget in [CGFloat(60), CGFloat(150), CGFloat(260), CGFloat(440)] {
+        var cursor = MenuCursor(offset: 0)
+        var collected = ""
+        var steps = 0
+        var lastSeg = cursor.current(text: text, maxWidth: budget, maxCount: 60, widthOf: widthOf)
+        while lastSeg.contentCount > 0 && steps < 50000 {
+            check(widthOf(lastSeg.text) <= budget, "budget=\(budget) 段宽 \(widthOf(lastSeg.text)) ≤ \(budget)")
+            collected += lastSeg.text
+            let ok = cursor.advance(text: text, maxWidth: budget, maxCount: 60, widthOf: widthOf)
+            check(ok, "advance 应能继续")
+            lastSeg = cursor.current(text: text, maxWidth: budget, maxCount: 60, widthOf: widthOf)
+            steps += 1
+        }
+        check(steps > 5, "budget=\(budget) 切成了多段 (\(steps))")
+        expectEqual(stripWS(collected), stripWS(source), "budget=\(budget) 拼起来与原文逐字一致（不跳字不重字）")
+
+        // 2) 一路回退到开头：拼接后应与之前完全相同
+        var backCollected: [String] = []
+        // 先前进 30 段并记录每段
+        cursor.reset(to: 0)
+        var forwardSegs: [String] = []
+        for _ in 0..<30 {
+            let seg = cursor.current(text: text, maxWidth: budget, maxCount: 60, widthOf: widthOf)
+            forwardSegs.append(seg.text)
+            cursor.advance(text: text, maxWidth: budget, maxCount: 60, widthOf: widthOf)
+        }
+        // 再退 29 段，每退一次当前段应该是 forwardSegs[29-k]
+        // 循环结束后 cursor 在 forwardSegs[30]，第一次回退应到 forwardSegs[29] ... 最后一次到 forwardSegs[0]
+        for k in (0..<30).reversed() {
+            let ok = cursor.goBack(text: text, maxWidth: budget, maxCount: 60, widthOf: widthOf)
+            check(ok, "budget=\(budget) 回退成功 k=\(k)")
+            let seg = cursor.current(text: text, maxWidth: budget, maxCount: 60, widthOf: widthOf)
+            backCollected.append(seg.text)
+            expectEqual(seg.text, forwardSegs[k], "budget=\(budget) 回退第 \(k) 段文本精确一致")
+        }
+        _ = backCollected
+        // 最后退到 0
+        expectEqual(cursor.offset, 0, "回到 offset 0")
+    }
+
+    // 3) 字数上限 maxCount 生效
+    let segSmall = MenuTextPager.slice(text: text, start: 0, maxWidth: 1000, maxCount: 10, widthOf: widthOf)
+    check(segSmall.contentCount == 10, "maxCount=10 生效，实际 \(segSmall.contentCount)")
+    check(widthOf(segSmall.text) > 60, "不是按像素上限而是按字数上限")
+
+    // 4) 空白处理：段首跳过空白、内部连续空白合并为一个空格
+    let messy = "\n\n  甲　　乙\r\n\r\n丙  " as NSString
+    let s1 = MenuTextPager.slice(text: messy, start: 0, maxWidth: 500, maxCount: 50, widthOf: widthOf)
+    expectEqual(s1.text, "甲 乙 丙", "空白归一化结果")
+    let s2 = MenuTextPager.slice(text: messy, start: s1.nextOffset, maxWidth: 500, maxCount: 50, widthOf: widthOf)
+    expectEqual(s2.contentCount, 0, "到末尾后为空段")
+
+    // 5) 只有单个超宽字时也不会死循环：至少推进 1 个字
+    let wide = "😀😀😀" as NSString
+    var c = MenuCursor(offset: 0)
+    for _ in 0..<3 {
+        let seg = c.current(text: wide, maxWidth: 5, maxCount: 1, widthOf: widthOf)
+        check(seg.contentCount == 1, "极小宽度也至少切 1 个字")
+        c.advance(text: wide, maxWidth: 5, maxCount: 1, widthOf: widthOf)
+    }
+    check(c.offset >= wide.length, "极小宽度也能推进到末尾不死循环")
+
+    // 6) 安全像素宽度不超过系统隐藏阈值
+    let safe = MenuTextPager.systemSafeTextWidth(screenWidth: 1920)
+    check(safe >= 300 && safe <= 430, "1920 屏的安全文字像素宽 \(safe) 在 300...430 之间")
+}

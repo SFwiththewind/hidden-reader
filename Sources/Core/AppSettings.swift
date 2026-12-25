@@ -82,8 +82,14 @@ final class AppSettings {
     }
 
     var menuBarChars: Int {
-        get { min(80, max(8, d.object(forKey: "menuBarChars") as? Int ?? 24)) }
-        set { d.set(min(80, max(8, newValue)), forKey: "menuBarChars") }
+        get { min(80, max(6, d.object(forKey: "menuBarChars") as? Int ?? 40)) }
+        set { d.set(min(80, max(6, newValue)), forKey: "menuBarChars") }
+    }
+
+    /// 自动根据菜单栏剩余像素宽度决定每段显示多少字（推荐）；关闭则按固定字数切。
+    var menuBarAutoWidth: Bool {
+        get { d.object(forKey: "menuBarAutoWidth") as? Bool ?? true }
+        set { d.set(newValue, forKey: "menuBarAutoWidth") }
     }
 
     var menuBarFontSize: Double {

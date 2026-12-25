@@ -36,6 +36,7 @@ func runAllTests() -> Int32 {
     testDisguise()
     testKeyCombo()
     testSettings()
+    testMenuTextPager()
 
     print("\n════════════════════════════════════")
     print("RESULT: \(gPassed) passed, \(gFailed) failed")

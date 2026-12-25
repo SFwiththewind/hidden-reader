@@ -8,7 +8,7 @@ final class ReaderController {
     private(set) var book: Book?
     private(set) var layout: BookLayout?
     private(set) var pageIndex: Int = 0
-    private var text: NSString = ""
+    private(set) var text: NSString = ""
     private var layoutBudget: Int = 0
 
     /// 页面变化（翻页 / 换书 / 跳章）
@@ -129,6 +129,35 @@ final class ReaderController {
         guard var b = book, let lay = layout else { return }
         b.cursor = lay.pageRange(pageIndex).location
         b.lastReadAt = Date()
+        book = b
+        store.update(b)
+        store.save()
+    }
+
+    /// 把阅读位置设置到正文中的任意 UTF-16 偏移（供菜单栏按段翻页时同步进度与悬浮窗页码）。
+    /// 不做页首对齐：确保菜单栏下一段起点不会因为对齐到页首而往回跳、造成重读或跳字。
+    func moveToOffset(_ offset: Int) {
+        guard let b = book, layout != nil else { return }
+        let clamped = min(max(0, offset), max(0, text.length - 1))
+        if layout == nil || layoutBudget != settings.charsPerPage {
+            layout = BookLayout(text: text, budget: settings.charsPerPage)
+            layoutBudget = settings.charsPerPage
+        }
+        guard let lay = layout else { return }
+        pageIndex = lay.pageIndex(containing: clamped)
+        persistCursor(exact: clamped, lastRead: Date())
+    }
+
+    /// 返回游标所在页的起点（供「从悬浮窗同步到菜单栏」时对齐）。
+    func currentPosition() -> Int {
+        guard let b = book, let lay = layout else { return 0 }
+        return lay.pageRange(pageIndex).location
+    }
+
+    private func persistCursor(exact cursor: Int, lastRead: Date) {
+        guard var b = book else { return }
+        b.cursor = cursor
+        b.lastReadAt = lastRead
         book = b
         store.update(b)
         store.save()

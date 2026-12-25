@@ -16,6 +16,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var libraryWC: LibraryWindowController?
     private var chapterWC: ChapterWindowController?
 
+    // 菜单栏小字：独立的段游标（按当前菜单栏显示的字数推进），与阅读器页游标同步进度
+    private var menuCursor = MenuCursor(offset: 0)
+    private var lastMenuSyncBookID: UUID?
+    private var lastMenuSyncReaderCursor: Int = -1
+    private var menuLearnedWidth: CGFloat?
+
     // MARK: - 生命周期
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         floating.onContextMenu = { [weak self] in self?.menuBar.showMenuAtMouse() }
 
         menuBar = MenuBarController(app: self)
+        menuBar.onSystemHidden = { [weak self] in self?.shrinkMenuTextWidth() }
 
         reader.loadCurrentBook()
         installHotkeys()
@@ -59,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isBoss = true
             refreshAll()
         }
+
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -117,7 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         floating.setVisible(settings.showFloating)
 
         if settings.menuBarText {
-            menuBar.setMenuText(menuText(for: text))
+            syncMenuCursorAnchor()
+            let seg = currentMenuSegment()
+            menuBar.setMenuText(seg.text, charCount: seg.contentCount)
         } else {
             menuBar.setMenuText(nil)
         }
@@ -130,12 +140,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return max(30, Int(inner / max(1, cw)) - 1)
     }
 
-    private func menuText(for text: String) -> String {
-        let flat = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
-        let chars = Array(flat)
-        let n = max(1, settings.menuBarChars)
-        if chars.count <= n { return flat }
-        return String(chars.prefix(n)) + "…"
+    // MARK: - 菜单栏小字切分与游标（显示多少字，翻页就走多少字）
+
+    private func menuBarWidthOf(_ s: String) -> CGFloat {
+        let font = NSFont.monospacedSystemFont(ofSize: CGFloat(settings.menuBarFontSize), weight: .regular)
+        return (s as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    /// 当前允许的最大文字像素宽：受屏幕安全上限与「被系统隐藏后自动收窄」的学习值约束
+    private func menuMaxTextWidth() -> CGFloat {
+        let screenW = NSScreen.main?.frame.width ?? 1440
+        let cap = MenuTextPager.systemSafeTextWidth(screenWidth: screenW)
+        if settings.menuBarAutoWidth, let learned = menuLearnedWidth {
+            return min(cap, learned)
+        }
+        return cap
+    }
+
+    private func currentMenuSegment() -> MenuSegment {
+        menuCursor.current(text: reader.text, maxWidth: menuMaxTextWidth(), maxCount: settings.menuBarChars, widthOf: menuBarWidthOf)
+    }
+
+    /// 若用户在悬浮窗翻页/跳章（持久化阅读位置变了），菜单游标对齐到该位置。
+    private func syncMenuCursorAnchor() {
+        guard let b = reader.book else { return }
+        if lastMenuSyncBookID != b.id || lastMenuSyncReaderCursor != b.cursor {
+            menuCursor.reset(to: b.cursor)
+            lastMenuSyncBookID = b.id
+            lastMenuSyncReaderCursor = b.cursor
+        }
+    }
+
+    /// 翻页推进（菜单栏开启时按菜单栏显示字数推进；关闭时按悬浮窗页推进）。
+    func menuBarNext() {
+        guard !isBoss, reader.book != nil else { return }
+        syncMenuCursorAnchor()
+        menuShrinkAttempts = 0
+        let moved = menuCursor.advance(text: reader.text, maxWidth: menuMaxTextWidth(),
+                                       maxCount: settings.menuBarChars, widthOf: menuBarWidthOf)
+        guard moved else { return }
+        reader.moveToOffset(menuCursor.offset)
+        // 若菜单段跨入下一页，悬浮窗也同步翻到对应页；但菜单游标本身保持精确位置
+        lastSyncUpdateAfterSegmentMove()
+        refreshAll()
+    }
+
+    func menuBarPrev() {
+        guard !isBoss, reader.book != nil else { return }
+        syncMenuCursorAnchor()
+        menuShrinkAttempts = 0
+        let moved = menuCursor.goBack(text: reader.text, maxWidth: menuMaxTextWidth(),
+                                      maxCount: settings.menuBarChars, widthOf: menuBarWidthOf)
+        guard moved else { return }
+        reader.moveToOffset(menuCursor.offset)
+        lastSyncUpdateAfterSegmentMove()
+        refreshAll()
+    }
+
+    private func lastSyncUpdateAfterSegmentMove() {
+        lastMenuSyncReaderCursor = reader.book?.cursor ?? menuCursor.offset
+        lastMenuSyncBookID = reader.book?.id
+    }
+
+    func menuCanNext() -> Bool {
+        guard reader.book != nil else { return false }
+        let seg = currentMenuSegment()
+        return seg.contentCount > 0 && seg.nextOffset > menuCursor.offset
+    }
+
+    func menuCanPrev() -> Bool {
+        guard reader.book != nil else { return false }
+        return menuCursor.canGoBack
+    }
+
+    /// 菜单栏自检发现当前项被系统隐藏时：把像素上限收窄，重切当前段（游标不动，不跳字）
+    private var menuShrinkAttempts = 0
+    private func shrinkMenuTextWidth() {
+        guard settings.menuBarAutoWidth, settings.menuBarText, !isBoss, reader.book != nil else { return }
+        let seg = currentMenuSegment()
+        guard seg.contentCount > 1, menuShrinkAttempts < 10 else { return }
+        menuShrinkAttempts += 1
+        let measured = menuBarWidthOf(seg.text)
+        let cap = menuMaxTextWidth()
+        let next = max(80, min(cap * 0.85, measured - 6))
+        menuLearnedWidth = next
+        NSLog("HiddenReader: menu text hidden by system, shrink text width to \(next)")
+        refreshAll()
     }
 
     private func fakeBossMenuText() -> String {
@@ -152,6 +242,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshAll()
     }
 
+    func applyMenuBarTextSettingChanged() {
+        menuLearnedWidth = nil
+        menuShrinkAttempts = 0
+        lastMenuSyncBookID = nil
+    }
+
+    func resetMenuWidthLearned() {
+        menuLearnedWidth = nil
+        menuShrinkAttempts = 0
+    }
+
     func toggleShowFloating() {
         settings.showFloating.toggle()
         refreshAll()
@@ -164,6 +265,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func toggleMenuBarText() {
         settings.menuBarText.toggle()
+        menuLearnedWidth = nil
+        menuShrinkAttempts = 0
+        lastMenuSyncBookID = nil // 让菜单游标对齐到当前阅读位置
         refreshAll()
     }
 
@@ -189,12 +293,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func nextPage() {
         guard !isBoss else { return }
-        reader.nextPage()
+        if settings.menuBarText {
+            menuBarNext()
+        } else {
+            reader.nextPage()
+        }
     }
 
     func prevPage() {
         guard !isBoss else { return }
-        reader.previousPage()
+        if settings.menuBarText {
+            menuBarPrev()
+        } else {
+            reader.previousPage()
+        }
+    }
+
+    /// 强制按悬浮窗整页翻页（用于菜单里的「下一页（整页）」项）
+    func nextFullPage() {
+        guard !isBoss else { return }
+        if reader.nextPage() {
+            lastMenuSyncBookID = nil // 让菜单栏游标对齐到新页起点
+            refreshAll()
+        }
+    }
+
+    func prevFullPage() {
+        guard !isBoss else { return }
+        if reader.previousPage() {
+            lastMenuSyncBookID = nil
+            refreshAll()
+        }
     }
 
     func nextChapter() {
@@ -321,8 +450,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if isBoss { return }
         switch action {
-        case .nextPage: reader.nextPage()
-        case .previousPage: reader.previousPage()
+        case .nextPage: nextPage()
+        case .previousPage: prevPage()
         case .toggleHover: toggleHoverShow()
         case .toggleMenuBarText: toggleMenuBarText()
         case .boss: break

@@ -226,10 +226,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         stack.alignment = .leading
         stack.spacing = 11
 
-        stack.addArrangedSubview(sectionLabel("菜单栏小字"))
-        stack.addArrangedSubview(checkbox("在菜单栏显示当前页文字（左键下一页，右键菜单）", id: "menuBarText", on: settings.menuBarText))
-        stack.addArrangedSubview(sliderRow("显示字数", id: "menuBarChars", value: Double(settings.menuBarChars), min: 10, max: 48) { "\(Int($0.rounded())) 字" })
+        stack.addArrangedSubview(sectionLabel("菜单栏小字（显示多少字，翻页就走多少字）"))
+        stack.addArrangedSubview(checkbox("在菜单栏显示小说文字（左键下一段，右键菜单）", id: "menuBarText", on: settings.menuBarText))
+        stack.addArrangedSubview(checkbox("自动按菜单栏剩余宽度显示（不会被系统截断或隐藏）", id: "menuBarAutoWidth", on: settings.menuBarAutoWidth))
+        stack.addArrangedSubview(sliderRow("每段字数上限", id: "menuBarChars", value: Double(settings.menuBarChars), min: 6, max: 80) { "\(Int($0.rounded())) 字" })
         stack.addArrangedSubview(sliderRow("小字字号", id: "menuBarFontSize", value: settings.menuBarFontSize, min: 9, max: 14) { String(format: "%.1f pt", $0) })
+        let menuHint = NSTextField(labelWithString: "开启小字后，翻页（左键 / 快捷键 / 菜单）按菜单栏这一段实际显示的字数推进，不跳字、不重字。")
+        menuHint.font = NSFont.systemFont(ofSize: 11)
+        menuHint.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(menuHint)
 
         stack.addArrangedSubview(sectionLabel("伪装外观"))
         let dp = NSPopUpButton()
@@ -309,6 +314,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         checkboxes["hoverShow"]?.state = settings.hoverShow ? .on : .off
         checkboxes["clickToTurnPage"]?.state = settings.clickToTurnPage ? .on : .off
         checkboxes["menuBarText"]?.state = settings.menuBarText ? .on : .off
+        checkboxes["menuBarAutoWidth"]?.state = settings.menuBarAutoWidth ? .on : .off
 
         if let p = disguisePopup, let i = DisguiseMode.allCases.firstIndex(of: settings.disguise) {
             p.selectItem(at: i)
@@ -339,7 +345,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         case "showFloating": settings.showFloating = on
         case "hoverShow": settings.hoverShow = on
         case "clickToTurnPage": settings.clickToTurnPage = on
-        case "menuBarText": settings.menuBarText = on
+        case "menuBarText":
+            settings.menuBarText = on
+            app.applyMenuBarTextSettingChanged()
+        case "menuBarAutoWidth":
+            settings.menuBarAutoWidth = on
+            app.resetMenuWidthLearned()
         default: break
         }
         app.applySettingsChanged()
@@ -368,9 +379,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         case "menuBarChars":
             value = raw.rounded()
             settings.menuBarChars = Int(value)
+            app.resetMenuWidthLearned()
         case "menuBarFontSize":
             value = (raw * 2).rounded() / 2
             settings.menuBarFontSize = value
+            app.resetMenuWidthLearned()
         default:
             break
         }
