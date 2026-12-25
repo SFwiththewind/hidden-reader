@@ -12,7 +12,7 @@
 | 四种外观 | **纯净便签**（正常看小说） / **代码注释**（伪装成深色 IDE 里的 Swift 代码 + 注释，带行号和语法高亮） / **终端日志**（伪装成滚动的 `npm run dev` 日志） / **工作文档**（伪装成一份工作笔记） |
 | 老板键 | 默认 `⌥⌘M`：悬浮窗瞬间变成一份假的 **build.log 构建日志**，菜单栏文字也换成 `CPU xx% · MEM xx%`；再按一次恢复。可改为「完全隐藏」 |
 | 鼠标悬停显隐 | 平时几乎全透明（默认 0.05），鼠标移入才浮现，移开变淡。悬停时仍可单击翻页 / 拖动 |
-| 菜单栏小字 | 当前页前 N 个字直接显示在状态栏（字号 / 字数可调），左键下一页，右键弹主菜单，像一条不起眼的系统状态文字 |
+| 菜单栏小字 | 图标与小字在同一菜单栏项里；按像素宽度自动填满安全宽度（中英文按实际字宽测量，不加省略号截断），**翻页严格按当前显示的字数推进**，左键下一段、右键菜单，零跳字零重字 |
 | 全局热键 | Carbon `RegisterEventHotKey`：**不需要辅助功能 / 输入监控权限**，全局生效。设置里点按钮就能重新录制组合键 |
 | 本地 TXT | 自动识别 **UTF-8 / UTF-16 / GB18030(GBK) / Big5** 编码；自动识别「第 N 章 / Chapter N / 楔子 / 番外」等章节标题；识别不到时按 4000 字自动分节；带搜索的章节目录；自动保存阅读进度 |
 | 书库 | 多本书管理、导入 / 删除、进度百分比；导入时把正文复制进书库（原文件移走也不影响阅读） |
@@ -60,7 +60,8 @@
 
 ### 主菜单
 
-- 上一页 / 下一页 / 上一章 / 下一章 / **章节列表…**（可搜索的目录窗口，双击或回车跳转）
+- 开启菜单栏小字时：「上一段 / 下一段（按小字显示字数）」+「上一页（悬浮窗整页） / 下一页（悬浮窗整页）」；关闭时：「上一页 / 下一页」
+- 上一章 / 下一章 / **章节列表…**（可搜索的目录窗口，双击或回车跳转）
 - 书籍子菜单：切换已导入的书、「导入 TXT…」、「打开书库…」
 - 显示悬浮窗 / 鼠标悬停显隐 / 菜单栏小字模式（打勾开关）
 - 伪装外观：纯净便签 / 代码注释 / 终端日志 / 工作文档
@@ -70,7 +71,7 @@
 ### 设置窗口（三个标签页）
 
 - **悬浮窗**：显示悬浮窗、悬停显隐、单击翻页、字号、每页字数、窗口宽度、不透明度、悬停时的淡淡透明度、便签配色（4 个预设 + 自定义背景 / 文字颜色）、重置悬浮窗位置
-- **菜单栏与伪装**：菜单栏小字开关 / 显示字数 / 小字字号、默认伪装外观、老板键行为
+- **菜单栏与伪装**：菜单栏小字开关 / 自动按菜单栏宽度显示 / 每段字数上限 / 小字字号、默认伪装外观、老板键行为
 - **快捷键**：5 个全局热键的录制与恢复默认
 
 ## 目录结构
@@ -85,14 +86,15 @@ hidden-reader/
 │   │   ├── LibraryStore.swift   书库 JSON 索引 + 正文 UTF-8 副本 + 进度
 │   │   ├── Disguise.swift       伪装引擎：代码/日志/文档/老板屏 + 语法高亮 + 折行
 │   │   ├── KeyCombo.swift       快捷键模型 + 显示符号（⌥⌘M…）
-│   │   └── AppSettings.swift    UserDefaults 设置 + 默认值 + 配色预设
+│   │   ├── AppSettings.swift    UserDefaults 设置 + 默认值 + 配色预设
+│   │   └── MenuTextPager.swift  菜单栏按像素宽切片 + MenuCursor（按段推进/回退历史栈）
 │   └── App/                   AppKit 界面层
 │       ├── main.swift
 │       ├── AppDelegate.swift              启动、全局刷新 refreshAll()、热键分发
 │       ├── ReaderController.swift         阅读状态机（页/章/游标/持久化）
 │       ├── FloatingPanel.swift            无边框 NSPanel + 自绘 ReaderCanvasView
 │       ├── ReaderStyle.swift              配色 / 字体 / NSColor(hex:)
-│       ├── MenuBarController.swift        状态栏图标 + 菜单栏小字 item + 菜单
+│       ├── MenuBarController.swift        菜单栏单状态项（图标+小字合一）+ 自检 + 菜单
 │       ├── HotKeyManager.swift            Carbon 全局热键封装
 │       ├── SettingsWindowController.swift 设置窗口（3 个标签）
 │       ├── LibraryWindowController.swift  书库表格窗口
@@ -118,7 +120,7 @@ hidden-reader/
 ```bash
 cd hidden-reader
 bash scripts/build.sh        # → dist/隐阅.app（swiftc -O + iconutil + codesign --sign -）
-bash scripts/run-tests.sh    # 445 项断言：编码 / 章节 / 分页 / 书库 / 伪装 / 快捷键 / 设置
+bash scripts/run-tests.sh    # 10898 项断言：编码 / 章节 / 分页 / 书库 / 伪装 / 快捷键 / 设置 / 菜单栏按宽切分
 ```
 
 > 这台机器的 CLT 里 SwiftPM 的 `PackageDescription` 链接损坏（`swift build` 报 undefined symbols），
@@ -152,7 +154,12 @@ bash scripts/run-tests.sh    # 445 项断言：编码 / 章节 / 分页 / 书库
 - **悬浮窗**：无边框 `NSPanel`（`.nonactivatingPanel`），`level = .floating`，`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]`，所以全屏 / 切换 Space 也能看到，并且点击不会抢走当前 App 的焦点。拖动时会限制在屏幕可见范围内（防止拖丢）。高度随内容自适应（保持上边缘不动），宽度由设置决定。
 - **悬停显隐**：用 `NSTrackingArea(.activeAlways)` 检测鼠标进出，窗口 alpha 从 0.05 动画到设定不透明度；老板屏 / 老板键隐藏不受悬停影响。
 - **全局热键**：`RegisterEventHotKey` 成功即无辅助功能权限；若组合被占用会注册失败，`hotkey-status.txt` 里能看到，设置窗口录制时会提示并恢复原值。
-- **菜单栏小字**：`NSStatusItem(.variableLength)` + attributedTitle（等宽小字），显示当前页去掉换行后的前 N 个字。字数过多会占菜单栏空间，可用设置调小（10–48 字 / 9–14 pt）。
+- **菜单栏小字（按菜单栏优化）**：
+  - **同一个 `NSStatusItem` 内 `imagePosition = .imageLeft` 同时放图标与文字**：不把图标和文字拆成两个 item（拆开会先/后排在别的图标两边，被夹击挤压甚至整块隐藏）。
+  - **按像素宽度切分（`MenuTextPager`）**：每段用字体 `size(withAttributes:)` 逐字测量宽度，累加到接近安全像素宽（约屏宽 22%，上限 ~410pt 文字宽）或「每段字数上限」（默认 40）为止；空白折叠为单个空格。不用省略号占位——**显示出的每一个字都是原文**。
+  - **翻页粒度 = 显示字数（`MenuCursor`）**：菜单栏左键、主菜单「上一段 / 下一段」、翻页快捷键（`nextPage` / `previousPage`）都推进 `MenuCursor`：前进到刚显示那段的末尾（`nextOffset`），回退用历史位置栈精确回到上一次看到的段起点。显示 37 字就翻 37 字，绝不跳去 130 字外的下一页。阅读进度精确保存在 `book.cursor`（按精确字符偏移，不做页首对齐）。
+  - **防系统隐藏自愈**：macOS 菜单栏空间不足时会**直接把过宽的状态项整块隐藏**（无省略号提示）。程序利用 `button.window.occlusionState.contains(.visible)` 延迟自检，发现被隐藏时把像素宽度上限收窄 15% 并重切当前段（**游标不动、字一个不丢**），直到稳定可见；字号 / 字数上限改动时重置学习值重新自适应。
+  - 想按悬浮窗整页翻页时，用主菜单里的「上一页（悬浮窗整页） / 下一页（悬浮窗整页）」，或直接点悬浮窗。
 - **老板键**：`disguiseScreen`（默认，显示随机假构建日志 + 菜单栏假 CPU/MEM 文字）或 `hideCompletely`（隐藏悬浮窗和菜单栏文字，托盘图标还在）。
 - **构建目标**：`build.sh` 默认 `-target arm64-apple-macos13.0`（本机 Apple Silicon）。Intel 机器把 `-target` 改成 `x86_64-apple-macos13.0` 即可。
 - 应用是 ad-hoc 签名（`codesign --sign -`），首次从「应用程序」双击如被 Gatekeeper 拦，右键打开即可。
