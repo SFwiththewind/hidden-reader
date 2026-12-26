@@ -1,7 +1,15 @@
 # 隐阅 · HiddenReader
 
+[![CI](https://github.com/SFwiththewind/hidden-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/SFwiththewind/hidden-reader/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SFwiththewind/hidden-reader?display_name=tag&sort=semver)](https://github.com/SFwiththewind/hidden-reader/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%2013%2B%20(Apple%20Silicon)-black)](https://github.com/SFwiththewind/hidden-reader)
+[![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange)](https://github.com/SFwiththewind/hidden-reader)
+
 > 一款原生 macOS 摸鱼看小说工具：本地 TXT · 一键伪装 · 鼠标悬停显隐 · 菜单栏小字 · 全局热键。
-> 用 Swift + AppKit 写成，**不联网、不占 Dock、常驻菜单栏**，App 只有不到 1 MB。
+> 用 Swift + AppKit 写成，**不联网、不占 Dock、常驻菜单栏**，App 不到 1 MB。
+
+**English TL;DR** — HiddenReader is a tiny native macOS (Swift + AppKit) reader for plain-text novels, made for reading at work without looking like you are. One menu-bar icon plus a draggable floating panel that can disguise your novel as source-code comments, a scrolling terminal log, or a work note. Hit the boss key (`⌥⌘M`) and the panel turns into a fake build log instantly. 100% offline, no dependencies, ~1 MB.
 
 写这个项目是因为 Thief（Electron 版）太笨重：启动慢、吃内存、界面难用。隐阅走完全相反的路：一个菜单栏图标 + 一个可以拖来拖去的小悬浮窗，把小说藏在代码、日志、工作文档里；按一下老板键，整屏瞬间变成一份正常的构建日志。
 
@@ -35,9 +43,37 @@
 
 > 预览图由 `scripts/render_previews.swift` 用真实渲染代码离屏生成，不是 P 的。
 
-## 安装与使用
+## 安装
 
-- 已安装到 **`/Applications/隐阅.app`**；仓库里的 `dist/隐阅.app` 也可以直接拖进「应用程序」。
+### 方式一：下载预编译版（推荐）
+
+到 [Releases](https://github.com/SFwiththewind/hidden-reader/releases/latest) 下载 `HiddenReader-*-macOS-arm64.zip`，解压后把 `隐阅.app` 拖进「应用程序（Applications）」。
+
+因为安装包使用 ad-hoc 签名（没有 Apple 开发者公证），首次打开会被 Gatekeeper 拦一下，任选一种方式放行：
+
+```bash
+# A. 终端去掉隔离属性（推荐）
+xattr -dr com.apple.quarantine /Applications/隐阅.app
+
+# B. 或在 Finder 里右键 隐阅.app → 打开 → 再点「打开」
+```
+
+### 方式二：从源码构建
+
+需要 macOS 13+ 与 **Command Line Tools**（`xcode-select --install`，不需要完整 Xcode）：
+
+```bash
+git clone https://github.com/SFwiththewind/hidden-reader.git
+cd hidden-reader
+bash scripts/build.sh      # 产出 dist/隐阅.app
+bash scripts/run-tests.sh  # 跑核心逻辑测试
+open dist/隐阅.app
+```
+
+构建完成把 `dist/隐阅.app` 拖进「应用程序」即可。卸载：`bash scripts/uninstall.sh`。
+
+## 使用
+
 - 启动后菜单栏会出现一本小书图标（没有 Dock 图标，`LSUIElement`）。
 - 首次启动自动导入内置示例小说《三点半书肆》（8 章，约 2100 字）方便开箱试读；可以在菜单「书籍 → 导入 TXT…」里导入自己的小说。
 - **菜单栏图标左键** = 主菜单；**悬浮窗右键**也能打开同一份主菜单。
@@ -168,3 +204,25 @@ bash scripts/run-tests.sh    # 10898 项断言：编码 / 章节 / 分页 / 书�
 ## 技术栈
 
 Swift 5 语言模式 / AppKit / Carbon HIToolbox（热键）/ Foundation（编码、JSON）/ iconutil + sips（图标）/ 纯 `swiftc` 构建。无任何第三方依赖。
+
+## 参与贡献
+
+欢迎 Issue / PR！开始之前请先看 [CONTRIBUTING.md](CONTRIBUTING.md)，本项目遵循 [Contributor Covenant 行为准则](CODE_OF_CONDUCT.md)。
+
+最需要帮忙的方向：
+
+- 更多伪装模板（不同语言的注释风格、`kubectl` 日志、CI 输出、Excel/Word 味道的文档）
+- Intel Mac / 更早 macOS 版本的兼容验证
+- 排版细节（竖排、双栏、字体间距）
+- 新的 TXT 编码样本（尤其是少见编码），用来加强自动识别
+
+## 已知限制
+
+- 只支持 **TXT**，暂不支持 EPUB / MOBI。
+- 预编译包只提供 **arm64**（Apple Silicon）；Intel Mac 请按上面的「方式二」自行把 `-target` 改成 `x86_64-apple-macos13.0` 构建。
+- 全局热键基于 Carbon，若与其它 App 冲突会注册失败，设置窗口会提示并回退原值。
+- 本项目仅供个人摸鱼消遣，请遵守你所在公司的规章制度；示例小说为原创文本，导入的小说版权自负。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 SFwiththewind

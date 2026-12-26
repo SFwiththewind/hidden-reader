@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test (macOS arm64)
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          swift --version
+          xcodebuild -version || true
+
+      - name: Run core tests
+        run: bash scripts/run-tests.sh
+
+      - name: Build app bundle
+        run: bash scripts/build.sh
+
+      - name: Verify app bundle
+        run: |
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' dist/隐阅.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' dist/隐阅.app/Contents/Info.plist
+          codesign --verify --strict dist/隐阅.app
+          du -sh dist/隐阅.app
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HiddenReader-macOS-arm64
+          path: dist/隐阅.app
+          if-no-files-found: error

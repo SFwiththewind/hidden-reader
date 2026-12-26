@@ -1,0 +1,60 @@
+name: Bug 报告
+description: 报告一个可以复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量填写完整，方便快速定位问题。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望发生什么？
+      placeholder: 例如：切换到代码伪装后，菜单栏小字被系统整块隐藏了
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 导入一本 GBK 编码的 TXT
+        2. 打开菜单栏小字模式
+        3. 按 ⌘→ 翻两段
+        4. ……
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 隐阅版本
+      description: 菜单栏右键 → 设置，或查看 Release 编号
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本与芯片
+      placeholder: macOS 15.2 / Apple M2
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或截图
+      description: 可附上截图；热键问题可附 `~/Library/Application Support/HiddenReader/hotkey-status.txt`
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索过现有 Issue，确认这不是重复问题
+          required: true
+        - label: 我使用的是从 Releases 下载或自行构建的最新版本
+          required: true
