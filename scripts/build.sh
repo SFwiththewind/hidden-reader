@@ -85,6 +85,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 echo "==> [4/4] ad-hoc 签名..."
+xattr -cr "$APP" 2>/dev/null || true
 codesign --force --sign - "$APP" 2>&1 | tail -1
 codesign --verify --deep --strict "$APP"
 echo "✔ 已生成: $APP"
